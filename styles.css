@@ -203,6 +203,40 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14px}
 .fdel:hover{color:var(--err);background:var(--err-bg);border-color:var(--err)}
 .fdel:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .fdel:disabled{opacity:.4;cursor:default}
+.fsign{display:inline-flex;align-items:center;gap:5px;padding:0 10px;border:1px solid var(--border);border-left:none;background:var(--bg2);color:var(--text);font:500 12px var(--font);cursor:pointer;min-height:30px}
+.fsign svg{width:14px;height:14px}
+.fsign:hover{background:var(--accent);color:var(--accent-ink)}
+.fsign:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.sgbadge{margin-left:6px;font-size:11px;font-weight:500;color:var(--ok);background:var(--ok-bg);border-radius:8px;padding:1px 7px}
+@media (hover:none){.fsign,.fdel{min-height:40px}.fsign{padding:0 14px}}
+
+/* Unterschreiben */
+body.sg-open{overflow:hidden}
+.sg{position:fixed;inset:0;z-index:50;background:#2b3533;display:flex;flex-direction:column;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+.sg-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;background:var(--bg);border-bottom:1px solid var(--border)}
+.sg-t{display:flex;flex-direction:column;min-width:0;flex:1}
+.sg-t b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sg-t span{font-size:12px;color:var(--text3)}
+.sg-nav,.sg-act{display:flex;gap:8px}
+.sg-nav .btn{font-size:18px;letter-spacing:0;min-width:44px;height:40px}
+.sg-act .btn{height:40px}
+.sg-hint{background:var(--accent);color:var(--accent-ink);font-size:14px;padding:8px 16px;text-align:center}
+.sg-scroll{flex:1;overflow:auto;padding:12px;-webkit-overflow-scrolling:touch}
+.sg-page{position:relative;margin:0 auto;background:#fff;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.sg-page canvas{display:block}
+.sg-layer{position:absolute;inset:0;cursor:crosshair}
+.sg-sig{position:absolute;outline:2px dashed #1f5fa8;outline-offset:2px;background:rgba(31,95,168,.06);touch-action:none;cursor:move}
+.sg-sig img{display:block;width:100%;height:auto;pointer-events:none}
+.sg-sig span{position:absolute;left:0;top:100%;font-size:10px;color:#1f5fa8;white-space:nowrap;margin-top:3px}
+.sg-sig button{position:absolute;right:-14px;top:-14px;width:28px;height:28px;border-radius:50%;border:none;background:#b3261e;color:#fff;font-size:16px;line-height:1;cursor:pointer}
+.sg-pad{position:absolute;inset:0;background:rgba(10,20,19,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:2}
+.sg-pad-in{background:var(--bg);border-radius:16px;padding:18px;width:min(760px,100%);display:flex;flex-direction:column;gap:16px}
+.sg-pad-h{font-size:18px;font-weight:500}
+.sg-cvw{position:relative;height:clamp(180px,32vh,280px);border:1px solid var(--field);border-radius:10px;background:#fff;overflow:hidden}
+.sg-cvw canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.sg-line{position:absolute;left:8%;right:8%;bottom:26%;border-bottom:1.5px solid #c9cfc8;pointer-events:none}
+.sg-x{position:absolute;left:4%;bottom:27%;font-size:20px;color:#9aa6a3;pointer-events:none}
+.sg-pad-f{display:flex;gap:8px;align-items:center}
 .up{position:relative;overflow:hidden}
 .up input{position:absolute;inset:0;opacity:0;cursor:pointer}
 

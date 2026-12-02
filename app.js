@@ -1,6 +1,6 @@
 /* ProTax Mandant – Oberfläche, Anmeldung, Speicherung (Demo / SharePoint) */
 'use strict';
-const VERSION = 'ProTax Mandant v.1.3.5';
+const VERSION = 'ProTax Mandant v.1.4';
 const C = window.CONFIG || {}, SC = window.SCHEMA, LG = window.LOGIC;
 const LIST_NAME = 'MA_Aufnahmen', LIB_NAME = 'MA_Unterlagen';
 
@@ -47,6 +47,7 @@ const Demo = {
   async upload(rec, docKey, file) { const id = uid(); this.blobs[id] = URL.createObjectURL(file); return { id, name: file.name, size: file.size, url: '' }; },
   href(f) { return this.blobs[f.id] || f.url || ''; },
   async removeFile(f) { delete this.blobs[f.id]; return 'geloescht'; },
+  async download(f) { const u = this.blobs[f.id]; if (!u) throw new Error('In der Demo ist die Datei nach dem Neuladen nicht mehr verfügbar'); return (await fetch(u)).arrayBuffer(); },
   async mailToken() { return 'demo'; },
   async createDraft() { return null; },
   async getPortalKey() { try { return JSON.parse(localStorage.getItem('protax-mandant-demo-portalkey') || 'null'); } catch (e) { return null; } },
@@ -171,6 +172,11 @@ const SP = {
     return { id: it.id, name: it.name, size: it.size, url: it.webUrl };
   },
   href(f) { return f.url || ''; },
+  async download(f) {
+    const r = await fetch(`https://graph.microsoft.com/v1.0/drives/${this.driveId}/items/${f.id}/content`, { headers: { Authorization: 'Bearer ' + await Auth.token() } });
+    if (!r.ok) throw new Error('Datei nicht abrufbar (HTTP ' + r.status + ')');
+    return r.arrayBuffer();
+  },
   /** Datei löschen (landet im SharePoint-Papierkorb). Ohne Löschrecht: als ENTFERNT umbenennen. */
   async removeFile(f) {
     if (!f.id) return 'geloescht';
@@ -521,7 +527,7 @@ function docsHtml(rec) {
         <select id="ds-${doc.k}" data-docstate="${doc.k}">${SC.DOC_STATES.map(s => `<option value="${s.k}" ${s.k === state ? 'selected' : ''} ${s.k === 'datei' && !files.length ? 'disabled' : ''}>${esc(s.l)}</option>`).join('')}</select>
         <span class="btn sm up">${I.up}Hochladen<input type="file" multiple data-upload="${doc.k}" accept=".pdf,.jpg,.jpeg,.png,.heic,.tif,.tiff,.docx,.xlsx" aria-label="Datei hochladen: ${esc(doc.l)}"></span>
       </div>
-      ${files.length ? `<div class="files">${files.map((f, i) => { const h = S.store.href(f); return `<span class="filechip">${h ? `<a class="file" href="${esc(h)}" target="_blank" rel="noopener" title="Öffnen">${I.file}${esc(f.name)}</a>` : `<span class="file" title="In der Demo nach dem Neuladen nicht mehr verfügbar">${I.file}${esc(f.name)}</span>`}<button type="button" class="fdel" data-fdel="${doc.k}|${i}" title="Datei entfernen" aria-label="${esc(f.name)} entfernen"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5M7 7v4M9 7v4"/></svg></button></span>`; }).join('')}</div>` : ''}
+      ${files.length ? `<div class="files">${files.map((f, i) => { const h = S.store.href(f); return `<span class="filechip">${h ? `<a class="file" href="${esc(h)}" target="_blank" rel="noopener" title="Öffnen">${I.file}${esc(f.name)}${f.signed ? '<span class="sgbadge">unterschrieben</span>' : ''}</a>` : `<span class="file" title="In der Demo nach dem Neuladen nicht mehr verfügbar">${I.file}${esc(f.name)}</span>`}${window.SIGN && SIGN.isPdf(f) ? `<button type="button" class="fsign" data-fsign="${doc.k}|${i}" title="Am Gerät unterschreiben" aria-label="${esc(f.name)} unterschreiben"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z"/><path d="M2 15h12"/></svg><span>Unterschreiben</span></button>` : ''}<button type="button" class="fdel" data-fdel="${doc.k}|${i}" title="Datei entfernen" aria-label="${esc(f.name)} entfernen"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5M7 7v4M9 7v4"/></svg></button></span>`; }).join('')}</div>` : ''}
     </div>`;
   }).join('')}</div><div class="fhint"><b>Tipp:</b> Dateien einfach mit der Maus auf die passende Zeile ziehen. · PDF, Bilder, Word, Excel · max. ${max} MB je Datei · Ablage in SharePoint, Bibliothek „${LIB_NAME}“, Ordner „${esc(rec.folder || '')}“</div>`;
 }
@@ -820,6 +826,7 @@ function bindEvents() {
     }
     if (ds.mopen) { rec.open[ds.mopen] = !rec.open[ds.mopen]; if (!rec.open[ds.mopen]) delete rec.open[ds.mopen]; t.setAttribute('aria-pressed', rec.open[ds.mopen] ? 'true' : 'false'); touch(rec); refreshLive(ds.mopen.startsWith('doc:') ? null : ds.mopen); if (ds.mopen.startsWith('doc:')) renderSection(); return; }
     if (ds.gadd) { if (!Array.isArray(rec.data[ds.gadd])) rec.data[ds.gadd] = []; rec.data[ds.gadd].push({}); touch(rec); rerenderKeepFocus(); return; }
+    if (ds.fsign) { const [k, i] = ds.fsign.split('|'); return SIGN.open(rec, k, +i); }
     if (ds.fdel) {
       const [k, i] = ds.fdel.split('|'), st = rec.docs[k] || {}, f = (st.files || [])[+i]; if (!f) return;
       if (!await confirmDlg('Datei entfernen', `„${f.name}“ aus der Aufnahme entfernen? Die Datei wird in SharePoint gelöscht und liegt danach noch 93 Tage im Papierkorb.`, 'Entfernen')) return;
