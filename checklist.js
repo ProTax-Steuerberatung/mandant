@@ -88,6 +88,12 @@
       let col = 0, rowH = 0;
       const flushRow = () => { if (col) { y += rowH; col = 0; rowH = 0; } };
       for (const it of sec.items) {
+        if (it.kind === 'note') {
+          flushRow(); need(9);
+          pdf.setFont('helvetica', 'bold'); pdf.setFontSize(10); pdf.setTextColor(...PETROL);
+          const t = pdf.splitTextToSize(clean(it.text), CW); pdf.text(t, M, y); y += 5 * t.length + 2;
+          continue;
+        }
         if (it.kind === 'doc') {
           flushRow(); need(7);
           box(M, y); pdf.setFont('helvetica', 'normal'); pdf.setFontSize(10); pdf.setTextColor(30, 40, 38);
@@ -98,7 +104,8 @@
           flushRow();
           const g = it.f, n = g.k === 'gf' ? 2 : 3;
           need(10);
-          pdf.setFont('helvetica', 'bold'); pdf.setFontSize(10); pdf.setTextColor(...PETROL); pdf.text(clean(g.l), M, y); y += 6;
+          if (!it.noTitle) { pdf.setFont('helvetica', 'bold'); pdf.setFontSize(10); pdf.setTextColor(...PETROL); pdf.text(clean(g.l), M, y); y += 6; }
+          else y += 2;
           for (let i = 0; i < n; i++) {
             const fs = g.fields;
             const h = Math.ceil(fs.length / 2) * 12 + 7;

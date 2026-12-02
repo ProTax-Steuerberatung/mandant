@@ -1,6 +1,6 @@
 /* ProTax Mandant – Oberfläche, Anmeldung, Speicherung (Demo / SharePoint) */
 'use strict';
-const VERSION = 'ProTax Mandant v.1.3.3';
+const VERSION = 'ProTax Mandant v.1.3.4';
 const C = window.CONFIG || {}, SC = window.SCHEMA, LG = window.LOGIC;
 const LIST_NAME = 'MA_Aufnahmen', LIB_NAME = 'MA_Unterlagen';
 
@@ -649,7 +649,7 @@ async function setStatus(k) {
 /* ================= E-Mail an Mandanten ================= */
 function dlgMail() {
   const rec = cur(), ev = LG.evaluate(rec), K = C.kanzlei || {};
-  const sections = LG.checklist(rec), count = sections.reduce((n, x) => n + x.items.length, 0);
+  const sections = LG.checklist(rec), count = sections.reduce((n, x) => n + x.items.filter(i => i.kind !== 'note').length, 0);
   const m = LG.mailShort(rec, S.user.name, K, C.mailHinweis);
   const pdfOpts = () => ({ rec, sections, kanzlei: K, logo: C.logoDunkel || 'icons/logo-dunkel.png', user: S.user.name });
   openDlg(`<form method="dialog"><div class="dlg-h">E-Mail an den Mandanten</div>

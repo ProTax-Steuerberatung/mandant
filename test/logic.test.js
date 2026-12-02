@@ -79,11 +79,21 @@ t('Kanzlei-Felder landen nie beim Mandanten', () => {
   assert.deepStrictEqual(ev.openList.map(x => x.key).sort(), ['doc:ausweis', 'stid']);
   assert.ok(ev.missing.find(m => m.key === 'risiko').kanzlei);
   const cl = L.checklist(rec);
-  assert.deepStrictEqual(cl.map(s => s.k), ['steuer', 'unterlagen']);
+  assert.deepStrictEqual(cl.map(s => s.k), ['familie', 'steuer', 'unterlagen']);
 });
 t('Kurze E-Mail ohne Einzelpunkte', () => {
   const m = L.mailShort({ typ: 'privat', data: { anrede: 'Frau', nachname: 'Kern', email: 'k@x.de' } }, 'Xenia Peter', { name: 'ProTax Steuerberatung', kurz: 'ProTax' }, 'Hinweis');
   assert.ok(m.text.startsWith('Sehr geehrte Frau Kern,') && m.text.includes('beigefügten Checkliste'));
   assert.ok(m.toHtml(m.text).includes('<br>'));
+});
+t('Checkliste: Partner und Kinder', () => {
+  const sec = (rec) => (L.checklist(rec).find(s => s.k === 'familie') || { items: [] }).items;
+  const ledig = sec({ typ: 'privat', data: { familienstand: 'ledig' } });
+  assert.ok(!ledig.some(i => i.f && i.f.k === 'p_vorname') && ledig.some(i => i.kind === 'group'));
+  const verh = sec({ typ: 'privat', data: { familienstand: 'verheiratet', p_vorname: 'Eva' } });
+  assert.ok(!verh.some(i => i.f && i.f.k === 'p_vorname') && verh.some(i => i.f && i.f.k === 'p_stid'));
+  const mitKind = sec({ typ: 'privat', data: { familienstand: 'ledig', kinder: [{ vorname: 'A' }] } });
+  assert.strictEqual(mitKind.length, 0);
+  assert.ok(!L.checklist({ typ: 'gmbh', data: {} }).some(s => s.k === 'familie'));
 });
 console.log('Zusatztests ok');

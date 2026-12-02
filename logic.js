@@ -203,6 +203,25 @@
     const d = rec.data || {}, open = rec.open || {}, out = [];
     for (const sec of sectionsFor(rec.typ)) {
       const items = [];
+      if (sec.k === 'familie') {
+        // Ehegatte/Lebenspartner und Kinder immer zum Ausfüllen mitgeben, solange nicht bekannt
+        const fs = d.familienstand, verh = SCHEMA.VERH.includes(fs);
+        if (verh || !fs) {
+          const pf = sec.fields.filter(f => (f.k.startsWith('p_') || f.k === 'veranlagung') && isEmpty(d[f.k]));
+          if (pf.length) {
+            items.push({ kind: 'note', text: verh ? 'Angaben zum Ehegatten bzw. Lebenspartner' : 'Ehegatte bzw. Lebenspartner (nur bei Ehe oder eingetragener Lebenspartnerschaft ausfüllen)' });
+            pf.forEach(f => items.push({ kind: 'field', f }));
+          }
+        }
+        const kinder = sec.fields.find(f => f.k === 'kinder');
+        if (kinder && !(Array.isArray(d.kinder) && d.kinder.length)) {
+          items.push({ kind: 'note', text: 'Kinder' });
+          items.push({ kind: 'field', f: { k: 'keineKinder', l: 'Ich habe keine Kinder', t: 'check' } });
+          items.push({ kind: 'group', f: kinder, noTitle: true });
+        }
+        if (items.length) out.push({ k: sec.k, title: 'Ehegatte / Lebenspartner und Kinder', items });
+        continue;
+      }
       if (sec.docs) {
         for (const doc of docsFor(rec.typ)) if (open['doc:' + doc.k] && docState(rec, doc.k) === 'offen') items.push({ kind: 'doc', doc });
       } else {
