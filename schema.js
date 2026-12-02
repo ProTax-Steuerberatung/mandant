@@ -197,8 +197,8 @@
     { k: 'tr', l: 'Transparenzregisterauszug', types: ['gmbh'], req: true },
     { k: 'jab', l: 'Letzter Jahresabschluss', types: ['gmbh'] },
     { k: 'bescheideFirma', l: 'Letzte Steuerbescheide (KSt, GewSt, USt)', types: ['gmbh'] },
-    { k: 'auftragDoc', l: 'Unterschriebener Auftrag und Vollmacht', req: true },
-    { k: 'sepaDoc', l: 'Unterschriebenes SEPA-Lastschriftmandat', req: true },
+    { k: 'auftragDoc', l: 'Auftrag und Vollmacht', req: true },
+    { k: 'sepaDoc', l: 'SEPA-Lastschriftmandat', req: true },
     { k: 'sonstiges', l: 'Sonstige Unterlagen' }
   ];
 
