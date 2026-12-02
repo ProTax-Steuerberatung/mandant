@@ -170,8 +170,16 @@ window.SIGN = (function () {
       const rec = st.rec, ds = rec.docs[k] = { ...(rec.docs[k] || {}) };
       ds.files = [...(ds.files || []), { ...meta, at: nowIso(), by: S.user.name, signed: { names, at: nowIso(), witness: S.user.name, from: st.f.name } }];
       ds.state = 'datei'; delete rec.open['doc:' + k];
-      touch(rec, `Unterschrieben: ${base} (${names}) in Gegenwart von ${S.user.name}`);
-      close(); toast('Unterschriebene Kopie gespeichert', 'ok'); rerenderKeepFocus();
+      // Original nach erfolgreicher Ablage der unterschriebenen Kopie entfernen
+      let orig = 'entfernt';
+      try { orig = await S.store.removeFile(st.f); ds.files = ds.files.filter(x => x !== st.f && !(st.f.id && x.id === st.f.id)); }
+      catch (e) { console.warn(e); orig = 'fehler'; }
+      touch(rec, `Unterschrieben: ${base} (${names}) in Gegenwart von ${S.user.name}` + (orig === 'fehler' ? '' : ' (Original entfernt)'));
+      close();
+      toast(orig === 'fehler' ? 'Unterschriebene Kopie gespeichert. Das Original konnte nicht entfernt werden, bitte von Hand löschen.'
+        : orig === 'markiert' ? 'Unterschriebene Kopie gespeichert. Original in SharePoint als „ENTFERNT_…“ markiert.'
+        : 'Unterschriebene Kopie gespeichert, Original gelöscht', orig === 'fehler' ? 'err' : 'ok');
+      rerenderKeepFocus();
     } catch (e) {
       console.error(e); toast('Speichern fehlgeschlagen: ' + e.message, 'err');
       btn.disabled = false; hint();
