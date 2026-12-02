@@ -1,6 +1,6 @@
 /* ProTax Mandant – Oberfläche, Anmeldung, Speicherung (Demo / SharePoint) */
 'use strict';
-const VERSION = 'ProTax Mandant v.1.4.1';
+const VERSION = 'ProTax Mandant v.1.4.2';
 const C = window.CONFIG || {}, SC = window.SCHEMA, LG = window.LOGIC;
 const LIST_NAME = 'MA_Aufnahmen', LIB_NAME = 'MA_Unterlagen';
 
@@ -44,6 +44,7 @@ const Demo = {
     this.write(all); rec.rev = next; return rec;
   },
   async reload(rec) { return structuredClone((this.read() || []).find(r => r.id === rec.id)); },
+  async deleteRec(rec) { this.write((this.read() || []).filter(r => r.id !== rec.id)); },
   async upload(rec, docKey, file) { const id = uid(); this.blobs[id] = URL.createObjectURL(file); return { id, name: file.name, size: file.size, url: '' }; },
   href(f) { return this.blobs[f.id] || f.url || ''; },
   async removeFile(f) { delete this.blobs[f.id]; return 'geloescht'; },
@@ -166,6 +167,16 @@ const SP = {
     rec.rev = r + 1; return rec;
   },
   async reload(rec) { return this.fromItem(await this.g(`${this.base()}/${rec.spId}?expand=fields(select=Title,Typ,Status,Vollstaendigkeit,Daten,DatevNr,Rev)`)); },
+  /** Aufnahme samt Unterlagen-Ordner löschen (SharePoint-Papierkorb). Nur mit Löschrecht (Besitzer). */
+  async deleteRec(rec) {
+    const deny = e => { if (e.status === 403 || e.status === 401) { const x = new Error('Endgültig löschen dürfen nur Besitzer der Website (Kanzleileitung).'); x.status = 403; throw x; } throw e; };
+    if (rec.folder) {
+      try { await this.g(`/drives/${this.driveId}/root:/${encodeURIComponent(rec.folder)}`, { method: 'DELETE' }); }
+      catch (e) { if (e.status !== 404) deny(e); }
+    }
+    try { await this.g(`${this.base()}/${rec.spId}`, { method: 'DELETE' }); }
+    catch (e) { if (e.status !== 404) deny(e); }
+  },
   async upload(rec, docKey, file) {
     const path = [rec.folder, `${docKey}_${safeName(file.name) || 'datei'}`].map(encodeURIComponent).join('/');
     const it = await this.g(`/drives/${this.driveId}/root:/${path}:/content?@microsoft.graph.conflictBehavior=rename`, { method: 'PUT', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
@@ -341,13 +352,14 @@ function viewListe() {
       <td><span class="bar"><span style="width:${ev.pct}%"></span></span><span class="sm">${ev.pct} %</span></td>
       <td class="sm">${ev.openList.length ? `<span class="badge st-mandant">${ev.openList.length} offen</span>` : '<span class="muted">–</span>'}</td>
       <td class="sm">${esc(r.createdBy || '')}<div class="muted">${fmtDT(r.createdAt).slice(0, 10)}</div></td>
-      <td class="sm muted">${fmtDT(r.updatedAt)}</td></tr>`;
+      <td class="sm muted">${fmtDT(r.updatedAt)}</td>
+      <td>${r.status === 'abgebrochen' ? `<button class="iconbtn rowdel" data-delrec="${r.id}" title="Endgültig löschen" aria-label="${esc(r.title)} endgültig löschen"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5M7 7v4M9 7v4"/></svg></button>` : ''}</td></tr>`;
   }).join('');
   return `<div class="card">
     <div class="card-h"><div><div class="card-t">${esc(navLabel(S.filter))} <span class="muted" style="font-weight:400">(${list.length})</span></div><div class="sm muted">Erfassung im Erstgespräch, Nachforderung beim Mandanten, Prüfung und Übergabe an DATEV</div></div>
       <div class="row"><label class="sr" for="q">Suche</label><input id="q" class="inp search" type="search" placeholder="Name, E-Mail, DATEV-Nr. …" value="${esc(S.q)}">
       <button class="btn primary" data-act="new">${I.plus}Neue Aufnahme</button></div></div>
-    ${list.length ? `<div class="tblwrap"><table class="tbl"><thead><tr><th>Mandant</th><th>Status</th><th>Vollständigkeit</th><th>Beim Mandanten</th><th>Erfasst</th><th>Geändert</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    ${list.length ? `<div class="tblwrap"><table class="tbl"><thead><tr><th>Mandant</th><th>Status</th><th>Vollständigkeit</th><th>Beim Mandanten</th><th>Erfasst</th><th>Geändert</th><th><span class="sr">Aktionen</span></th></tr></thead><tbody>${rows}</tbody></table></div>`
       : `<div class="empty">${S.recs.length ? 'Keine Aufnahmen in dieser Ansicht.' : 'Noch keine Aufnahmen. Legen Sie die erste über „Neue Aufnahme“ an.'}</div>`}
   </div>`;
 }
@@ -413,7 +425,7 @@ function viewDetail() {
     </div>
     ${S.conflict ? `<div class="banner err">Diese Aufnahme wurde zwischenzeitlich von jemand anderem geändert. Ihre letzten Änderungen sind noch nicht gespeichert.
       <button class="btn sm" data-act="conflict-reload">Neu laden (meine Änderungen verwerfen)</button><button class="btn sm danger" data-act="conflict-force">Meine Version speichern</button></div>` : ''}
-    ${rec.status === 'abgebrochen' ? `<div class="banner err">Aufnahme abgebrochen${rec.abbruchGrund ? ': ' + esc(rec.abbruchGrund) : ''}. <button class="btn sm" data-act="reactivate">Wieder aufnehmen</button></div>` : `
+    ${rec.status === 'abgebrochen' ? `<div class="banner err">Aufnahme abgebrochen${rec.abbruchGrund ? ': ' + esc(rec.abbruchGrund) : ''}. <span style="flex:1"></span><button class="btn sm" data-act="reactivate">Wieder aufnehmen</button><button class="btn sm danger" data-delrec="${rec.id}">Endgültig löschen</button></div>` : `
     <ol class="steps" aria-label="Status">${SC.STATUS.map((s, i) => `<li><button data-status="${s.k}" class="${i === idx ? 'cur' : i < idx ? 'done' : ''}" ${i === idx ? 'aria-current="step"' : ''}>${i + 1} ${esc(s.l)}</button></li>`).join('')}</ol>`}
   </div>
   <div class="cols">
@@ -826,6 +838,7 @@ function bindEvents() {
     }
     if (ds.mopen) { rec.open[ds.mopen] = !rec.open[ds.mopen]; if (!rec.open[ds.mopen]) delete rec.open[ds.mopen]; t.setAttribute('aria-pressed', rec.open[ds.mopen] ? 'true' : 'false'); touch(rec); refreshLive(ds.mopen.startsWith('doc:') ? null : ds.mopen); if (ds.mopen.startsWith('doc:')) renderSection(); return; }
     if (ds.gadd) { if (!Array.isArray(rec.data[ds.gadd])) rec.data[ds.gadd] = []; rec.data[ds.gadd].push({}); touch(rec); rerenderKeepFocus(); return; }
+    if (ds.delrec) return deleteRecord(S.recs.find(r => r.id === ds.delrec), t);
     if (ds.fsign) { const [k, i] = ds.fsign.split('|'); return SIGN.open(rec, k, +i); }
     if (ds.fdel) {
       const [k, i] = ds.fdel.split('|'), st = rec.docs[k] || {}, f = (st.files || [])[+i]; if (!f) return;
@@ -919,6 +932,26 @@ async function uploadFiles(rec, k, files) {
     } catch (err) { toast(`Upload fehlgeschlagen (${f.name}): ${err.message}`, 'err'); }
   }
   if (S.view === 'detail' && cur() === rec) rerenderKeepFocus();
+}
+/* Abgebrochene Aufnahme endgültig löschen */
+async function deleteRecord(rec, btn) {
+  if (!rec || rec.status !== 'abgebrochen') return;
+  const d = rec.data || {}, files = Object.values(rec.docs || {}).reduce((n, x) => n + ((x.files || []).length), 0);
+  const gwg = d.identAm || d.identArt || ((rec.docs || {}).ausweis || {}).state && rec.docs.ausweis.state !== 'offen';
+  const v = await ask('Aufnahme endgültig löschen', `
+    <p style="margin:0">„<b>${esc(rec.title)}</b>“ wird mit allen Angaben${files ? ` und <b>${files} Datei(en)</b>` : ''} gelöscht. In SharePoint liegt alles danach noch 93 Tage im Papierkorb.</p>
+    ${gwg ? '<div class="banner warn">Bei dieser Aufnahme wurde bereits eine Identifizierung bzw. ein Ausweis erfasst. Prüfen Sie, ob nach GwG eine Aufbewahrungspflicht besteht, bevor Sie löschen.</div>' : ''}
+    <div class="f"><label for="del-ok">Zur Bestätigung LÖSCHEN eingeben</label><input id="del-ok" autocomplete="off"></div>`, 'Endgültig löschen',
+    () => ($('#del-ok').value.trim().toUpperCase() === 'LÖSCHEN' ? true : null));
+  if (!v) return;
+  if (btn) btn.disabled = true;
+  try {
+    if (rec.portal && rec.portal.status === 'offen' && window.PORTAL) { try { await PORTAL.act('portal-silent-revoke', rec); } catch (e) { } }
+    await S.store.deleteRec(rec);
+    S.recs = S.recs.filter(r => r.id !== rec.id);
+    toast('Aufnahme gelöscht', 'ok');
+    if (S.view === 'detail') go('#/'); else render();
+  } catch (e) { toast(e.message, 'err'); if (btn) btn.disabled = false; }
 }
 function visibleSig(rec) {
   return LG.sectionsFor(rec.typ).map(sec => LG.fieldsFor(sec, rec).map(f => f.t === 'group'

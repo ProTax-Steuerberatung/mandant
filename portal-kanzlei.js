@@ -310,6 +310,7 @@ window.PORTAL = (function () {
         try { await call('loeschen', { id: p.id }); } catch (e) { return toast(e.message, 'err'); }
         p.status = 'widerrufen'; delete p.code; touch(rec, 'Portal-Link widerrufen'); return render();
       case 'portal-fetch': return fetchIn(rec, btn);
+      case 'portal-silent-revoke': return call('loeschen', { id: p.id });
       case 'portal-review': return dlgReview(rec);
     }
   }

@@ -339,3 +339,7 @@ body.login-mode main{align-items:center;justify-content:center;padding:24px 16px
 .pb-sign div{border-top:1px solid #000;padding-top:4px}
 .pb-foot{margin-top:14px;font-size:8pt;color:#555}
 .panel .btn{white-space:normal;height:auto;min-height:34px;padding:8px 12px;line-height:1.3;text-align:center}
+
+.rowdel{width:36px;height:36px;border-color:var(--border2);color:var(--err)}
+.rowdel svg{width:16px;height:16px}
+.rowdel:hover{background:var(--err-bg);border-color:var(--err)}
