@@ -1,6 +1,6 @@
 /* ProTax Mandant – Oberfläche, Anmeldung, Speicherung (Demo / SharePoint) */
 'use strict';
-const VERSION = 'ProTax Mandant v.1.5.1';
+const VERSION = 'ProTax Mandant v.1.5.2';
 const C = window.CONFIG || {}, SC = window.SCHEMA, LG = window.LOGIC;
 const LIST_NAME = 'MA_Aufnahmen', LIB_NAME = 'MA_Unterlagen';
 
@@ -1046,7 +1046,7 @@ function viewSigns() {
     const ago = r.erledigtAm ? Math.max(0, signDays() - Math.floor((Date.now() - new Date(r.erledigtAm)) / 864e5)) : 0;
     return `<div class="sitem" ${r.status !== 'erledigt' ? `data-drop="sign:${r.id}" data-drop-label="${esc(r.title)}"` : ''}>
       <div class="sitem-h"><div style="min-width:0"><div class="sitem-t">${esc(r.title)}${r.datevNr ? ` <span class="sm muted">· DATEV ${esc(r.datevNr)}</span>` : ''}</div>
-        <div class="sm muted">Unterschrift: ${esc([d.signer, d.signer2].filter(Boolean).join(', ') || '–')}${d.notiz ? ' · ' + esc(d.notiz) : ''}</div></div>
+        ${(() => { const n = [...new Set(fs.filter(f => f.signed).flatMap(f => String(f.signed.names || '').split(', ')).filter(Boolean))]; return n.length ? `<div class="sm muted">Unterschrieben von ${esc(n.join(', '))}</div>` : ''; })()}</div>
         <span class="badge ${({ offen: 'st-mandant', unterschrieben: 'st-geprueft', erledigt: 'st-entwurf' })[r.status]}">${esc(({ offen: 'Zu unterschreiben', unterschrieben: 'Unterschrieben', erledigt: 'Im DMS' })[r.status])}</span></div>
       <div class="files">${files || '<span class="sm muted">Noch kein Dokument.</span>'}</div>
       <div class="sitem-f"><span class="sm muted">${esc(last.t || '')} · ${esc(last.by || '')} · ${fmtDT(last.at)}${r.status === 'erledigt' ? ` · wird in ${ago} Tag(en) aus SharePoint gelöscht` : ''}</span>
@@ -1063,7 +1063,7 @@ function viewSigns() {
       <div class="row"><label class="sr" for="sq">Suche</label><input id="sq" class="inp search" type="search" placeholder="Mandant, DATEV-Nr., Datei …" value="${esc(S.sq)}">
       <span class="btn primary up">${I.plus}PDF hinzufügen<input type="file" accept=".pdf,application/pdf" multiple data-snew aria-label="PDF zum Unterschreiben hinzufügen"></span></div></div>
     <div class="card-b" style="display:flex;flex-direction:column;gap:14px">
-      <div class="szone" data-drop="sign-new" data-drop-label="Neuer Vorgang">${I.up}<div><b>PDF aus dem DMS hierher ziehen</b><div class="sm muted">oder über „PDF hinzufügen“ auswählen · danach den Mandanten zuordnen</div></div></div>
+      <div class="szone" data-drop="sign-new" data-drop-label="Neuer Vorgang">${I.up}<div><b>PDF aus dem DMS hierher ziehen</b><div class="sm muted">oder über „PDF hinzufügen“ auswählen · öffnet sich direkt zum Unterschreiben</div></div></div>
       <div class="stabs" role="tablist">${SFILTER.map(([k, l]) => `<button role="tab" aria-selected="${S.sfilter === k}" class="${S.sfilter === k ? 'on' : ''}" data-sfilter="${k}">${l}<span class="cnt">${cnt(k)}</span></button>`).join('')}</div>
       ${items ? `<div class="slist">${items}</div>` : `<div class="empty">${({ offen: 'Nichts zu unterschreiben.', unterschrieben: 'Keine unterschriebenen Dokumente, die noch ins DMS müssen.', erledigt: 'Keine erledigten Vorgänge.' })[S.sfilter]}</div>`}
       <div class="fhint"><b>So geht’s:</b> 1. PDF im DATEV DMS exportieren und hier ablegen · 2. Am iPad „Unterschreiben“ · 3. Im Reiter „Unterschrieben“ auf „Herunterladen“ und die Datei ins DMS ziehen · 4. „Ins DMS übernommen“. Ablage in SharePoint, Bibliothek „${LIB_NAME}“, Ordner „_Unterschriften“. Erledigte Vorgänge werden nach ${signDays()} Tagen gelöscht.</div>
@@ -1076,48 +1076,17 @@ const pdfOnly = files => files.filter(f => {
   return true;
 });
 
-function dlgSignNew(files) {
+/* Ohne Dialog: je PDF ein Vorgang, Name = Dateiname; bei einem PDF öffnet sich sofort die Unterschrift */
+async function dlgSignNew(files) {
   files = pdfOnly(files || []);
   if (!files.length) return;
-  const opts = S.recs.map(r => `<option value="${esc(r.title)}">${r.datevNr ? 'DATEV ' + esc(r.datevNr) : esc(SC.TYPES[r.typ] ? SC.TYPES[r.typ].label : '')}</option>`).join('');
-  openDlg(`<form method="dialog"><div class="dlg-h">Dokument zum Unterschreiben</div>
-    <div class="dlg-b">
-      <div class="sm">${files.map(f => `<div>${I.file} ${esc(f.name)}</div>`).join('')}</div>
-      <div class="f"><label for="s-m">Mandant<span class="req">*</span></label><input id="s-m" list="s-ml" autocomplete="off" placeholder="Name oder Firma"><datalist id="s-ml">${opts}</datalist></div>
-      <div class="f"><label for="s-nr">DATEV-Mandantennummer</label><input id="s-nr" inputmode="numeric" autocomplete="off"></div>
-      <div class="grid">
-        <div class="f"><label for="s-p1">Unterschreibende Person<span class="req">*</span></label><input id="s-p1" autocomplete="off"></div>
-        <div class="f"><label for="s-p2">Zweite Person (optional)</label><input id="s-p2" autocomplete="off" placeholder="z. B. Ehegatte"></div>
-      </div>
-      <div class="f"><label for="s-n">Notiz</label><input id="s-n" autocomplete="off" placeholder="z. B. Vollmacht und SEPA-Mandat"></div>
-    </div>
-    <div class="dlg-f"><button type="button" class="btn" data-close>Abbrechen</button><button class="btn primary" id="s-ok">Anlegen</button></div></form>`);
-  const m = $('#s-m'), p1 = $('#s-p1'), nr = $('#s-nr'); let auto = true;
-  p1.addEventListener('input', () => { auto = !p1.value; });
-  m.addEventListener('input', () => {
-    const r = S.recs.find(x => x.title === m.value.trim());
-    if (r) {
-      const d = r.data || {};
-      if (r.datevNr && !nr.value) nr.value = r.datevNr;
-      if (!$('#s-p2').value && d.p_nachname) $('#s-p2').value = [d.p_vorname, d.p_nachname].filter(Boolean).join(' ');
-      if (auto) p1.value = r.typ === 'gmbh' ? (Array.isArray(d.gf) && d.gf[0] ? [d.gf[0].vorname, d.gf[0].nachname].filter(Boolean).join(' ') : '') : [d.titel, d.vorname, d.nachname].filter(Boolean).join(' ');
-    } else if (auto) p1.value = /\b(gmbh|ug|ag|kg|ohg|gbr|e\.k\.)\b/i.test(m.value) ? '' : m.value;
-  });
-  $('#s-ok').addEventListener('click', async e => {
-    e.preventDefault();
-    const info = { mandant: m.value.trim(), datevNr: nr.value.trim(), signer: p1.value.trim(), signer2: $('#s-p2').value.trim(), notiz: $('#s-n').value.trim() };
-    if (!info.mandant) return m.focus();
-    if (!info.signer) return p1.focus();
-    if (info.datevNr && !/^\d{1,7}$/.test(info.datevNr)) { toast('DATEV-Mandantennummer: nur Ziffern (max. 7)', 'err'); return nr.focus(); }
-    closeDlg();
-    await createSign(info, files);
-  });
+  for (const f of files) await createSign({ mandant: f.name.replace(/\.pdf$/i, '').trim() || 'Dokument' }, [f], files.length === 1);
 }
 
-async function createSign(info, files) {
+async function createSign(info, files, openNow) {
   const at = nowIso();
-  const rec = { kind: 'sign', id: uid(), typ: 'unterschrift', status: 'offen', title: info.mandant, datevNr: info.datevNr, pct: 0,
-    data: { signer: info.signer, signer2: info.signer2, notiz: info.notiz }, open: {}, docs: { [SIGN_KEY]: { files: [] } },
+  const rec = { kind: 'sign', id: uid(), typ: 'unterschrift', status: 'offen', title: info.mandant, datevNr: '', pct: 0,
+    data: {}, open: {}, docs: { [SIGN_KEY]: { files: [] } },
     history: [{ at, by: S.user.name, t: 'Vorgang angelegt' }], createdAt: at, createdBy: S.user.name, updatedAt: at, updatedBy: S.user.name };
   rec.folder = `_Unterschriften/${at.slice(0, 10)} ${safeName(rec.title)} ${rec.id.slice(-4)}`;
   try { await S.store.create(rec); } catch (e) { return toast('Anlegen fehlgeschlagen: ' + e.message, 'err'); }
@@ -1125,7 +1094,7 @@ async function createSign(info, files) {
   if (S.view !== 'signs') go('#/u'); else render();
   await addSignFiles(rec, files);
   const fs = signFiles(rec);
-  if (fs.length === 1 && window.SIGN) SIGN.open(rec, SIGN_KEY, 0);
+  if (openNow && fs.length === 1 && window.SIGN) SIGN.open(rec, SIGN_KEY, 0);
 }
 
 async function addSignFiles(rec, files) {
