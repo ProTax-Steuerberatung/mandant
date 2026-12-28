@@ -1,6 +1,6 @@
 /* ProTax Mandant – Oberfläche, Anmeldung, Speicherung (Demo / SharePoint) */
 'use strict';
-const VERSION = 'ProTax Mandant v.1.5.3';
+const VERSION = 'ProTax Mandant v.1.5.4';
 const C = window.CONFIG || {}, SC = window.SCHEMA, LG = window.LOGIC;
 const LIST_NAME = 'MA_Aufnahmen', LIB_NAME = 'MA_Unterlagen';
 
@@ -1047,12 +1047,12 @@ function viewSigns() {
     return `<div class="sitem" ${r.status !== 'erledigt' ? `data-drop="sign:${r.id}" data-drop-label="${esc(r.title)}"` : ''}>
       <div class="sitem-h"><div style="min-width:0"><div class="sitem-t">${esc(r.title)}${r.datevNr ? ` <span class="sm muted">· DATEV ${esc(r.datevNr)}</span>` : ''}</div>
         ${(() => { const n = [...new Set(fs.filter(f => f.signed).flatMap(f => String(f.signed.names || '').split(', ')).filter(Boolean))]; return n.length ? `<div class="sm muted">Unterschrieben von ${esc(n.join(', '))}</div>` : ''; })()}</div>
-        <span class="badge ${({ offen: 'st-mandant', unterschrieben: 'st-geprueft', erledigt: 'st-entwurf' })[r.status]}">${esc(({ offen: 'Zu unterschreiben', unterschrieben: 'Unterschrieben', erledigt: 'Im DMS' })[r.status])}</span></div>
+        <span class="badge ${({ offen: 'st-mandant', unterschrieben: 'st-geprueft', erledigt: 'st-entwurf' })[r.status]}">${esc(({ offen: 'Zu unterschreiben', unterschrieben: 'Unterschrieben', erledigt: 'Erledigt' })[r.status])}</span></div>
       <div class="files">${files || '<span class="sm muted">Noch kein Dokument.</span>'}</div>
       <div class="sitem-f"><span class="sm muted">${esc(last.t || '')} · ${esc(last.by || '')} · ${fmtDT(last.at)}${r.status === 'erledigt' ? ` · wird in ${ago} Tag(en) aus SharePoint gelöscht` : ''}</span>
         <span class="row">
           ${r.status !== 'erledigt' ? `<span class="btn sm up">${I.up}Weiteres PDF<input type="file" accept=".pdf,application/pdf" multiple data-sadd="${r.id}" aria-label="Weiteres PDF für ${esc(r.title)}"></span>` : ''}
-          ${r.status === 'unterschrieben' ? `<button class="btn sm" data-sact="dlall|${r.id}">${down}Alle herunterladen</button><button class="btn sm primary" data-sact="done|${r.id}">Ins DMS übernommen</button>` : ''}
+          ${r.status === 'unterschrieben' && fs.length > 1 ? `<button class="btn sm primary" data-sact="dlall|${r.id}">${down}Alle herunterladen</button>` : ''}
           ${r.status === 'erledigt' ? `<button class="btn sm" data-sact="reopen|${r.id}">Wieder öffnen</button>` : ''}
           <button class="iconbtn rowdel" data-sact="del|${r.id}" title="Vorgang löschen" aria-label="Vorgang ${esc(r.title)} löschen">${trash}</button>
         </span></div>
@@ -1066,7 +1066,7 @@ function viewSigns() {
       <div class="szone" data-drop="sign-new" data-drop-label="Neuer Vorgang">${I.up}<div><b>PDF aus dem DMS hierher ziehen</b><div class="sm muted">oder über „PDF hinzufügen“ auswählen · öffnet sich direkt zum Unterschreiben</div></div></div>
       <div class="stabs" role="tablist">${SFILTER.map(([k, l]) => `<button role="tab" aria-selected="${S.sfilter === k}" class="${S.sfilter === k ? 'on' : ''}" data-sfilter="${k}">${l}<span class="cnt">${cnt(k)}</span></button>`).join('')}</div>
       ${items ? `<div class="slist">${items}</div>` : `<div class="empty">${({ offen: 'Nichts zu unterschreiben.', unterschrieben: 'Keine unterschriebenen Dokumente, die noch ins DMS müssen.', erledigt: 'Keine erledigten Vorgänge.' })[S.sfilter]}</div>`}
-      <div class="fhint"><b>So geht’s:</b> 1. PDF im DATEV DMS exportieren und hier ablegen · 2. Am iPad „Unterschreiben“ · 3. Im Reiter „Unterschrieben“ auf „Herunterladen“ und die Datei ins DMS ziehen · 4. „Ins DMS übernommen“. Ablage in SharePoint, Bibliothek „${LIB_NAME}“, Ordner „_Unterschriften“. Erledigte Vorgänge werden nach ${signDays()} Tagen gelöscht.</div>
+      <div class="fhint"><b>So geht’s:</b> 1. PDF im DATEV DMS exportieren und hier ablegen · 2. Am iPad „Unterschreiben“ · 3. Im Reiter „Unterschrieben“ auf „Herunterladen“ und die Datei ins DMS ziehen. Danach steht der Vorgang automatisch unter „Erledigt“. Ablage in SharePoint, Bibliothek „${LIB_NAME}“, Ordner „_Unterschriften“. Erledigte Vorgänge werden nach ${signDays()} Tagen gelöscht.</div>
     </div></div>`;
 }
 
@@ -1126,14 +1126,14 @@ async function signAction(spec, btn) {
   switch (act) {
     case 'sign': return f && SIGN.open(rec, SIGN_KEY, +i);
     case 'dl':
-      try { btn.disabled = true; await signDownload(rec, f); touchSign(rec, 'Heruntergeladen: ' + dlName(f)); }
-      catch (e) { toast('Herunterladen fehlgeschlagen: ' + e.message, 'err'); }
-      btn.disabled = false; return;
+      try { btn.disabled = true; await signDownload(rec, f); f.geladen = nowIso(); afterDownload(rec, 'Heruntergeladen: ' + dlName(f)); }
+      catch (e) { toast('Herunterladen fehlgeschlagen: ' + e.message, 'err'); btn.disabled = false; }
+      return;
     case 'dlall':
       btn.disabled = true;
-      try { for (const x of signFiles(rec)) { await signDownload(rec, x); await new Promise(r => setTimeout(r, 400)); } touchSign(rec, 'Alle Dokumente heruntergeladen'); }
-      catch (e) { toast('Herunterladen fehlgeschlagen: ' + e.message, 'err'); }
-      btn.disabled = false; return;
+      try { for (const x of signFiles(rec)) { await signDownload(rec, x); x.geladen = nowIso(); await new Promise(r => setTimeout(r, 400)); } afterDownload(rec, 'Alle Dokumente heruntergeladen'); }
+      catch (e) { toast('Herunterladen fehlgeschlagen: ' + e.message, 'err'); btn.disabled = false; }
+      return;
     case 'rmfile': {
       if (!f || !await confirmDlg('Datei entfernen', `„${dlName(f)}“ entfernen? Die Datei wird in SharePoint gelöscht.`, 'Entfernen')) return;
       let how; try { how = await S.store.removeFile(f); } catch (e) { return toast('Entfernen fehlgeschlagen: ' + e.message, 'err'); }
@@ -1157,6 +1157,15 @@ async function signAction(spec, btn) {
       return;
     }
   }
+}
+
+/* Sind alle Dokumente unterschrieben und heruntergeladen, wandert der Vorgang automatisch nach „Erledigt“ */
+function afterDownload(rec, hist) {
+  const fs = signFiles(rec), fertig = !rec.erledigtAm && fs.length && fs.every(x => x.signed && x.geladen);
+  if (fertig) rec.erledigtAm = nowIso();
+  touchSign(rec, hist + (fertig ? ' · erledigt' : ''));
+  if (fertig) toast(`Heruntergeladen. „${rec.title}“ steht jetzt unter „Erledigt“ und wird in ${signDays()} Tagen aus SharePoint gelöscht.`, 'ok');
+  render();
 }
 
 /* Erledigte Vorgänge nach Frist löschen (klappt nur mit Löschrecht; sonst beim nächsten Start der Kanzleileitung) */
