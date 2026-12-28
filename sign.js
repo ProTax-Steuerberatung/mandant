@@ -90,13 +90,12 @@ window.SIGN = (function () {
   /* ---------- Unterschriftsfeld ---------- */
   function defaultName() {
     const d = st.rec.data || {};
-    if (st.rec.kind === 'sign') return d.signer || '';
     if (st.rec.typ === 'gmbh' && Array.isArray(d.gf) && d.gf[0]) return [d.gf[0].vorname, d.gf[0].nachname].filter(Boolean).join(' ');
     return [d.titel, d.vorname, d.nachname].filter(Boolean).join(' ');
   }
   function pad(px, py) {
     const used = st.sigs.map(s => s.name);
-    const d = st.rec.data || {}, partner = st.rec.kind === 'sign' ? (d.signer2 || '') : [d.p_vorname, d.p_nachname].filter(Boolean).join(' ');
+    const d = st.rec.data || {}, partner = [d.p_vorname, d.p_nachname].filter(Boolean).join(' ');
     const sugg = [defaultName(), partner].filter(n => n && !used.includes(n))[0] || '';
     const box = document.createElement('div'); box.className = 'sg-pad'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Unterschrift');
     box.innerHTML = `<div class="sg-pad-in"><div class="sg-pad-h">Bitte hier unterschreiben</div>
@@ -180,7 +179,7 @@ window.SIGN = (function () {
       toast(orig === 'fehler' ? 'Unterschriebene Kopie gespeichert. Das Original konnte nicht entfernt werden, bitte von Hand löschen.'
         : orig === 'markiert' ? 'Unterschriebene Kopie gespeichert. Original in SharePoint als „ENTFERNT_…“ markiert.'
         : 'Unterschriebene Kopie gespeichert, Original gelöscht', orig === 'fehler' ? 'err' : 'ok');
-      if (rec.kind === 'sign') { S.sfilter = rec.status; render(); } else rerenderKeepFocus();
+      rerenderKeepFocus();
     } catch (e) {
       console.error(e); toast('Speichern fehlgeschlagen: ' + e.message, 'err');
       btn.disabled = false; hint();

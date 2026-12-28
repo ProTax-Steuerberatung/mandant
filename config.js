@@ -31,8 +31,6 @@ window.CONFIG = {
   logoDunkel: '',
 
   maxUploadMB: 25,
-  // Unterschriften: erledigte Vorgänge nach so vielen Tagen aus SharePoint löschen
-  unterschriftLoeschenTage: 14,
 
   // Mandantenportal: Mandant ergänzt fehlende Angaben und lädt Unterlagen hoch
   portal: {
