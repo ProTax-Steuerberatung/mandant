@@ -343,3 +343,23 @@ body.login-mode main{align-items:center;justify-content:center;padding:24px 16px
 .rowdel{width:36px;height:36px;border-color:var(--border2);color:var(--err)}
 .rowdel svg{width:16px;height:16px}
 .rowdel:hover{background:var(--err-bg);border-color:var(--err)}
+/* Unterschriften */
+.szone{position:relative;border:2px dashed var(--border2);border-radius:var(--r);padding:22px;display:flex;gap:14px;align-items:center;justify-content:center;color:var(--text2);text-align:left;transition:border-color .12s,background .12s}
+.szone>svg{width:26px;height:26px}
+.szone.dragover,.sitem.dragover{border-color:var(--ink);border-style:dashed;background:var(--bg2)}
+.sitem.dragover::after,.szone.dragover::after{content:'Hier ablegen: ' attr(data-drop-label);position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(238,243,241,.92);border-radius:6px;font:500 14px var(--font);color:#1b2b27;pointer-events:none}
+.stabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:10px}
+.stabs button{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-radius:19px;border:1px solid var(--border2);background:transparent;color:var(--text);font:500 13px var(--font);cursor:pointer}
+.stabs button .cnt{background:var(--bg2);margin-left:0}
+.stabs button.on{background:var(--ink);color:var(--ink-text);border-color:var(--ink)}
+.stabs button.on .cnt{background:rgba(255,255,255,.18)}
+.slist{display:flex;flex-direction:column;gap:10px}
+.sitem{position:relative;border:1px solid var(--field);border-radius:8px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.sitem-h{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.sitem-t{font-size:16px;font-weight:500}
+.sitem .files{display:flex;flex-wrap:wrap;gap:6px}
+.filechip>.fsign:last-child{border-radius:0 6px 6px 0}
+.sitem-f{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+@media (prefers-reduced-motion:reduce){.szone{transition:none}}
+@media print{.szone,.stabs{display:none}}
+@media (max-width:900px){.side .nav-new{order:-2}.side .nav-sign{order:-1}}

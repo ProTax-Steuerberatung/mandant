@@ -1,6 +1,6 @@
 /* ProTax Mandant – Oberfläche, Anmeldung, Speicherung (Demo / SharePoint) */
 'use strict';
-const VERSION = 'ProTax Mandant v.1.4.2';
+const VERSION = 'ProTax Mandant v.1.5.0';
 const C = window.CONFIG || {}, SC = window.SCHEMA, LG = window.LOGIC;
 const LIST_NAME = 'MA_Aufnahmen', LIB_NAME = 'MA_Unterlagen';
 
@@ -171,14 +171,14 @@ const SP = {
   async deleteRec(rec) {
     const deny = e => { if (e.status === 403 || e.status === 401) { const x = new Error('Endgültig löschen dürfen nur Besitzer der Website (Kanzleileitung).'); x.status = 403; throw x; } throw e; };
     if (rec.folder) {
-      try { await this.g(`/drives/${this.driveId}/root:/${encodeURIComponent(rec.folder)}`, { method: 'DELETE' }); }
+      try { await this.g(`/drives/${this.driveId}/root:/${rec.folder.split('/').map(encodeURIComponent).join('/')}`, { method: 'DELETE' }); }
       catch (e) { if (e.status !== 404) deny(e); }
     }
     try { await this.g(`${this.base()}/${rec.spId}`, { method: 'DELETE' }); }
     catch (e) { if (e.status !== 404) deny(e); }
   },
   async upload(rec, docKey, file) {
-    const path = [rec.folder, `${docKey}_${safeName(file.name) || 'datei'}`].map(encodeURIComponent).join('/');
+    const path = [...String(rec.folder).split('/'), `${docKey}_${safeName(file.name) || 'datei'}`].map(encodeURIComponent).join('/');
     const it = await this.g(`/drives/${this.driveId}/root:/${path}:/content?@microsoft.graph.conflictBehavior=rename`, { method: 'PUT', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
     return { id: it.id, name: it.name, size: it.size, url: it.webUrl };
   },
@@ -228,7 +228,7 @@ const SP = {
 
 /* ================= Zustand ================= */
 const S = {
-  store: null, user: null, recs: [], view: 'boot', id: null, sec: null, filter: 'aktiv', q: '',
+  store: null, user: null, recs: [], signs: [], sfilter: 'offen', sq: '', view: 'boot', id: null, sec: null, filter: 'aktiv', q: '',
   saveTimer: null, saving: false, saveAgain: false, saveState: '', conflict: false, error: ''
 };
 const cur = () => S.recs.find(r => r.id === S.id);
@@ -260,7 +260,13 @@ const cur = () => S.recs.find(r => r.id === S.id);
   }
 })();
 
-async function loadAll() { S.recs = await S.store.loadAll(); S.recs.forEach(r => { r.pct = LG.evaluate(r).pct; }); syncPortal(); }
+async function loadAll() {
+  const all = await S.store.loadAll();
+  S.signs = all.filter(r => r.kind === 'sign');
+  S.recs = all.filter(r => r.kind !== 'sign');
+  S.recs.forEach(r => { r.pct = LG.evaluate(r).pct; });
+  syncPortal(); cleanupSigns();
+}
 function syncPortal() {
   if (!window.PORTAL) return;
   PORTAL.sync().then(ch => { if (ch && (S.view === 'liste' || (S.view === 'detail' && !S.saveTimer && !S.saving))) render(); }).catch(e => console.warn(e));
@@ -270,6 +276,7 @@ function route() {
   const h = PREVIEW ? (S.hash || '') : location.hash;
   const m = h.match(/^#\/a\/([^/]+)(?:\/(\w+))?/);
   if (m && S.recs.find(r => r.id === m[1])) { S.view = 'detail'; S.id = m[1]; S.sec = m[2] || S.sec; }
+  else if (/^#\/u\b/.test(h)) { S.view = 'signs'; S.id = null; }
   else { S.view = 'liste'; S.id = null; }
   render();
 }
@@ -289,7 +296,8 @@ const IC = {
   refresh: '<path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19 5v4h-4"/>',
   logout: '<path d="M14 5h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-4"/><path d="M10 16l-4-4 4-4M6 12h9"/>',
   user: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c.9-3.4 3.7-5.5 7-5.5s6.1 2.1 7 5.5"/>',
-  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  sign: '<path d="M14.5 4.5l5 5L9 20H4v-5z"/><path d="M3 22h18"/>'
 };
 const ico = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]}</svg>`;
 const NAV = [['aktiv', 'In Arbeit', 'liste'], ['mandant', 'Beim Mandanten', 'mandant'], ['eingereicht', 'Zur Prüfung', 'pruef'], ['geprueft', 'Geprüft', 'check'], ['angelegt', 'In DATEV angelegt', 'datev'], ['abgebrochen', 'Abgebrochen', 'archiv'], ['alle', 'Alle Aufnahmen', 'liste']];
@@ -301,15 +309,17 @@ function sideHtml() {
     <button class="nav nav-new" data-act="new">${ico('plus')}<span>Neue Aufnahme</span></button>
     <div class="side-t">Aufnahmen</div>
     ${NAV.map(([k, l, i]) => { const c = n(k); return `<button class="nav ${cur === k ? 'on' : ''}" data-filter="${k}" ${cur === k ? 'aria-current="page"' : ''}>${ico(i)}<span>${l}</span>${c ? `<span class="cnt ${k === 'eingereicht' ? 'hot' : ''}">${c}</span>` : ''}</button>`; }).join('')}
+    <div class="side-t">Dokumente</div>
+    ${(() => { const on = S.view === 'signs', c = S.signs.filter(r => r.status !== 'erledigt').length; return `<button class="nav nav-sign ${on ? 'on' : ''}" data-act="signs" ${on ? 'aria-current="page"' : ''}>${ico('sign')}<span>Unterschriften</span>${c ? `<span class="cnt">${c}</span>` : ''}</button>`; })()}
     <div class="ver">${esc(VERSION)}</div>`;
 }
 function shell(inner, crumb) {
   const K = C.kanzlei || {};
-  document.body.classList.toggle('login-mode', !S.user || !['liste', 'detail'].includes(S.view));
+  document.body.classList.toggle('login-mode', !S.user || !['liste', 'detail', 'signs'].includes(S.view));
   const who = S.user ? `${C.demo ? '<span class="badge b-warn">Demo</span><button class="btn sm" data-act="demo-reset">Demo zurücksetzen</button>' : ''}
     <button class="iconbtn" data-act="refresh" title="Daten neu laden" aria-label="Daten neu laden">${ico('refresh')}</button>
     ${C.demo ? '' : `<button class="iconbtn" data-act="logout" title="Abmelden" aria-label="Abmelden">${ico('logout')}</button>`}` : '';
-  const side = S.user && ['liste', 'detail'].includes(S.view);
+  const side = S.user && ['liste', 'detail', 'signs'].includes(S.view);
   return `<header class="topbar"><a class="brand" href="#/" data-act="home" aria-label="Startseite"><span class="logo"><img src="${esc(C.logoHell || 'icons/logo.png')}" alt="${esc(K.name || 'ProTax Steuerberatung')}"></span></a><div class="who">${who}</div></header>
   <div class="shell">${side ? `<nav class="side" aria-label="Hauptnavigation">${sideHtml()}</nav>` : ''}
   <main>${crumb !== undefined ? `<div class="crumb">${esc(K.name || 'ProTax')}<i></i>${esc(crumb)}</div>` : ''}${inner}</main></div>`;
@@ -334,6 +344,7 @@ function render() {
       '<button class="btn primary login-btn" data-act="setup">Listen jetzt anlegen</button>'));
   else if (v === 'error') app.innerHTML = shell(loginCard('Hinweis', esc(S.error), '<button class="btn login-btn" data-act="reload">Neu laden</button>'));
   else if (v === 'liste') app.innerHTML = shell(viewListe(), navLabel(S.filter));
+  else if (v === 'signs') app.innerHTML = shell(viewSigns(), 'Unterschriften');
   else if (v === 'detail') { app.innerHTML = shell(viewDetail(), (cur() || {}).title || ''); afterDetail(); }
 }
 
@@ -621,6 +632,7 @@ function saveText() {
 }
 function showSave() { const el = $('#saveinfo'); if (el) { el.textContent = saveText(); el.className = 'saveinfo' + (S.saveState === 'error' ? ' err' : ''); } }
 function touch(rec, histText) {
+  if (rec.kind === 'sign') return touchSign(rec, histText);
   rec.updatedAt = nowIso(); rec.updatedBy = S.user.name; rec.title = LG.computeTitle(rec); rec.pct = LG.evaluate(rec).pct;
   if (histText) { rec.history = rec.history || []; rec.history.push({ at: rec.updatedAt, by: S.user.name, t: histText }); }
   S.saveState = 'pending'; showSave();
@@ -814,6 +826,7 @@ function bindEvents() {
         case 'setup': t.disabled = true; t.textContent = 'Lege an …';
           try { await SP.setup(); await loadAll(); toast('Listen angelegt', 'ok'); route(); } catch (err) { toast('Anlegen fehlgeschlagen: ' + err.message, 'err'); t.disabled = false; t.textContent = 'Listen jetzt anlegen'; } return;
         case 'new': return dlgNew();
+        case 'signs': return go('#/u');
         case 'mail': return dlgMail();
         case 'print': return printStammblatt();
         case 'flag-all': { const ev = LG.evaluate(rec); ev.missing.filter(m => !m.key.includes('.') && !m.kanzlei).forEach(m => { rec.open[m.key] = true; }); touch(rec); rerenderKeepFocus(); return; }
@@ -826,6 +839,8 @@ function bindEvents() {
         case 'conflict-force': S.conflict = false; await saveNow(rec, true); return render();
       }
     }
+    if (ds.sfilter) { S.sfilter = ds.sfilter; return render(); }
+    if (ds.sact) return signAction(ds.sact, t);
     if (ds.filter) { S.filter = ds.filter; if (S.view !== 'liste') return go('#/'); return render(); }
     if (ds.openRec) return go('#/a/' + ds.openRec);
     if (ds.status) return setStatus(ds.status);
@@ -858,6 +873,7 @@ function bindEvents() {
   app.addEventListener('input', e => {
     const el = e.target;
     if (el.id === 'q') { S.q = el.value; const pos = el.selectionStart; render(); const q = $('#q'); q.focus(); q.setSelectionRange(pos, pos); return; }
+    if (el.id === 'sq') { S.sq = el.value; const pos = el.selectionStart; render(); const q = $('#sq'); q.focus(); q.setSelectionRange(pos, pos); return; }
     if (!el.dataset.p || el.type === 'checkbox' || el.tagName === 'SELECT') return;
     const rec = cur(); setValAt(rec, el.dataset.p, el.value); touch(rec); refreshLive(el.dataset.p);
   });
@@ -888,6 +904,8 @@ function bindEvents() {
       const k = el.dataset.docstate; rec.docs[k] = { ...(rec.docs[k] || {}), state: el.value };
       touch(rec, `Unterlage „${(SC.DOCS.find(d => d.k === k) || {}).l}“: ${SC.DOC_STATES.find(s => s.k === el.value).l}`); return rerenderKeepFocus();
     }
+    if (el.dataset.snew !== undefined) { const files = [...el.files]; el.value = ''; return dlgSignNew(files); }
+    if (el.dataset.sadd) { const files = [...el.files]; el.value = ''; const r = S.signs.find(x => x.id === el.dataset.sadd); return r && addSignFiles(r, files); }
     if (el.dataset.upload) {
       const files = [...el.files]; el.value = '';
       return uploadFiles(rec, el.dataset.upload, files);
@@ -896,7 +914,7 @@ function bindEvents() {
 
   /* Ziehen & Ablegen: Dateien auf eine Unterlagen-Zeile ziehen */
   const hasFiles = e => [...((e.dataTransfer || {}).types || [])].includes('Files');
-  const clearDrop = () => document.querySelectorAll('.doc.dragover').forEach(d => d.classList.remove('dragover'));
+  const clearDrop = () => document.querySelectorAll('.dragover').forEach(d => d.classList.remove('dragover'));
   app.addEventListener('dragover', e => {
     if (!hasFiles(e)) return;
     const d = e.target.closest('[data-drop]'); e.preventDefault();
@@ -909,6 +927,8 @@ function bindEvents() {
     if (!hasFiles(e)) return;
     e.preventDefault(); clearDrop();
     const d = e.target.closest('[data-drop]'), rec = cur();
+    if (d && d.dataset.drop === 'sign-new') return dlgSignNew([...e.dataTransfer.files]);
+    if (d && d.dataset.drop.startsWith('sign:')) { const r = S.signs.find(x => x.id === d.dataset.drop.slice(5)); return r && addSignFiles(r, [...e.dataTransfer.files]); }
     if (!d || !rec) return toast('Bitte die Datei auf eine Unterlagen-Zeile ziehen.', 'err');
     uploadFiles(rec, d.dataset.drop, [...e.dataTransfer.files]);
   });
@@ -972,6 +992,214 @@ function autoFill(rec, p, el) {
   if (p === 'iban' && d.iban && LG.validIban(d.iban)) { d.iban = LG.fmtIban(d.iban); if (el) el.value = d.iban; }
   if (p === 'sepa' && d.sepa === 'erteilt' && !d.kontoinhaber) { d.kontoinhaber = rec.typ === 'gmbh' ? (d.firma || '') : [d.vorname, d.nachname].filter(Boolean).join(' '); changed = true; }
   return changed;
+}
+
+/* ================= Unterschriften (Dokumente aus dem DATEV DMS) =================
+ * Vorgang = ein Mandant mit einem oder mehreren PDFs. Ablage in SharePoint:
+ * Liste MA_Aufnahmen (kind: 'sign'), Dateien in MA_Unterlagen/_Unterschriften/<Ordner>.
+ * Ablauf: PDF hineinziehen → am iPad unterschreiben → herunterladen → ins DMS → „Ins DMS übernommen“.
+ * Erledigte Vorgänge werden nach C.unterschriftLoeschenTage (Standard 14) Tagen gelöscht. */
+const SIGN_KEY = 'dok';
+const SFILTER = [['offen', 'Zu unterschreiben'], ['unterschrieben', 'Ins DMS übernehmen'], ['erledigt', 'Erledigt']];
+const signFiles = r => ((r.docs || {})[SIGN_KEY] || {}).files || [];
+const signStatus = r => r.erledigtAm ? 'erledigt' : (signFiles(r).length && signFiles(r).every(f => f.signed) ? 'unterschrieben' : 'offen');
+const signDays = () => Number(C.unterschriftLoeschenTage) || 14;
+const dlName = f => String(f.name || 'dokument.pdf').replace(new RegExp('^' + SIGN_KEY + '_'), '');
+const saveChain = new WeakMap(), removedIds = new Set();
+
+function touchSign(rec, histText) {
+  rec.updatedAt = nowIso(); rec.updatedBy = S.user.name; rec.status = signStatus(rec);
+  if (histText) { rec.history = rec.history || []; rec.history.push({ at: rec.updatedAt, by: S.user.name, t: histText }); }
+  const p = (saveChain.get(rec) || Promise.resolve()).then(async () => {
+    try { await S.store.save(rec); }
+    catch (e) {
+      if (!e.conflict) return toast('Speichern fehlgeschlagen: ' + e.message, 'err');
+      // Jemand anderes hat den Vorgang geändert: Dateiliste zusammenführen, dann erneut speichern
+      const fresh = await S.store.reload(rec);
+      const ids = new Set(signFiles(rec).map(f => f.id));
+      const add = signFiles(fresh).filter(f => !ids.has(f.id) && !removedIds.has(f.id));
+      rec.docs[SIGN_KEY].files = [...signFiles(rec), ...add]; rec.rev = fresh.rev; rec.status = signStatus(rec);
+      await S.store.save(rec);
+    }
+  });
+  saveChain.set(rec, p.catch(() => { }));
+  return p;
+}
+
+function viewSigns() {
+  const q = S.sq.trim().toLowerCase();
+  const cnt = k => S.signs.filter(r => r.status === k).length;
+  const list = S.signs.filter(r => r.status === S.sfilter)
+    .filter(r => !q || (r.title + ' ' + (r.datevNr || '') + ' ' + signFiles(r).map(f => f.name).join(' ')).toLowerCase().includes(q))
+    .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  const trash = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5M7 7v4M9 7v4"/></svg>';
+  const pen = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z"/><path d="M2 15h12"/></svg>';
+  const down = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 2.5v8M5 7.5l3 3 3-3M3 12.5v1h10v-1"/></svg>';
+  const items = list.map(r => {
+    const fs = signFiles(r), d = r.data || {}, last = (r.history || [])[r.history.length - 1] || {};
+    const files = fs.map((f, i) => `<span class="filechip">
+        <span class="file">${I.file}${esc(dlName(f))}${f.signed ? '<span class="sgbadge">unterschrieben</span>' : ''}</span>
+        ${!f.signed && r.status !== 'erledigt' ? `<button type="button" class="fsign" data-sact="sign|${r.id}|${i}" aria-label="${esc(dlName(f))} unterschreiben">${pen}<span>Unterschreiben</span></button>` : ''}
+        <button type="button" class="fsign" data-sact="dl|${r.id}|${i}" title="Herunterladen" aria-label="${esc(dlName(f))} herunterladen">${down}<span>Herunterladen</span></button>
+        ${r.status !== 'erledigt' ? `<button type="button" class="fdel" data-sact="rmfile|${r.id}|${i}" title="Datei entfernen" aria-label="${esc(dlName(f))} entfernen">${trash}</button>` : ''}
+      </span>`).join('');
+    const ago = r.erledigtAm ? Math.max(0, signDays() - Math.floor((Date.now() - new Date(r.erledigtAm)) / 864e5)) : 0;
+    return `<div class="sitem" ${r.status !== 'erledigt' ? `data-drop="sign:${r.id}" data-drop-label="${esc(r.title)}"` : ''}>
+      <div class="sitem-h"><div style="min-width:0"><div class="sitem-t">${esc(r.title)}${r.datevNr ? ` <span class="sm muted">· DATEV ${esc(r.datevNr)}</span>` : ''}</div>
+        <div class="sm muted">Unterschrift: ${esc([d.signer, d.signer2].filter(Boolean).join(', ') || '–')}${d.notiz ? ' · ' + esc(d.notiz) : ''}</div></div>
+        <span class="badge ${({ offen: 'st-mandant', unterschrieben: 'st-geprueft', erledigt: 'st-entwurf' })[r.status]}">${esc(({ offen: 'Zu unterschreiben', unterschrieben: 'Unterschrieben', erledigt: 'Im DMS' })[r.status])}</span></div>
+      <div class="files">${files || '<span class="sm muted">Noch kein Dokument.</span>'}</div>
+      <div class="sitem-f"><span class="sm muted">${esc(last.t || '')} · ${esc(last.by || '')} · ${fmtDT(last.at)}${r.status === 'erledigt' ? ` · wird in ${ago} Tag(en) aus SharePoint gelöscht` : ''}</span>
+        <span class="row">
+          ${r.status !== 'erledigt' ? `<span class="btn sm up">${I.up}Weiteres PDF<input type="file" accept=".pdf,application/pdf" multiple data-sadd="${r.id}" aria-label="Weiteres PDF für ${esc(r.title)}"></span>` : ''}
+          ${r.status === 'unterschrieben' ? `<button class="btn sm" data-sact="dlall|${r.id}">${down}Alle herunterladen</button><button class="btn sm primary" data-sact="done|${r.id}">Ins DMS übernommen</button>` : ''}
+          ${r.status === 'erledigt' ? `<button class="btn sm" data-sact="reopen|${r.id}">Wieder öffnen</button>` : ''}
+          <button class="iconbtn rowdel" data-sact="del|${r.id}" title="Vorgang löschen" aria-label="Vorgang ${esc(r.title)} löschen">${trash}</button>
+        </span></div>
+    </div>`;
+  }).join('');
+  return `<div class="card">
+    <div class="card-h"><div><div class="card-t">Unterschriften</div><div class="sm muted">PDF aus dem DATEV DMS hierher ziehen, am iPad unterschreiben lassen, die unterschriebene Fassung zurück ins DMS legen</div></div>
+      <div class="row"><label class="sr" for="sq">Suche</label><input id="sq" class="inp search" type="search" placeholder="Mandant, DATEV-Nr., Datei …" value="${esc(S.sq)}">
+      <span class="btn primary up">${I.plus}PDF hinzufügen<input type="file" accept=".pdf,application/pdf" multiple data-snew aria-label="PDF zum Unterschreiben hinzufügen"></span></div></div>
+    <div class="card-b" style="display:flex;flex-direction:column;gap:14px">
+      <div class="szone" data-drop="sign-new" data-drop-label="Neuer Vorgang">${I.up}<div><b>PDF aus dem DMS hierher ziehen</b><div class="sm muted">oder über „PDF hinzufügen“ auswählen · danach den Mandanten zuordnen</div></div></div>
+      <div class="stabs" role="tablist">${SFILTER.map(([k, l]) => `<button role="tab" aria-selected="${S.sfilter === k}" class="${S.sfilter === k ? 'on' : ''}" data-sfilter="${k}">${l}<span class="cnt">${cnt(k)}</span></button>`).join('')}</div>
+      ${items ? `<div class="slist">${items}</div>` : `<div class="empty">${({ offen: 'Nichts zu unterschreiben.', unterschrieben: 'Keine unterschriebenen Dokumente, die noch ins DMS müssen.', erledigt: 'Keine erledigten Vorgänge.' })[S.sfilter]}</div>`}
+      <div class="fhint"><b>So geht’s:</b> 1. PDF im DATEV DMS exportieren und hier ablegen · 2. Am iPad „Unterschreiben“ · 3. „Herunterladen“ und die Datei ins DMS ziehen · 4. „Ins DMS übernommen“. Ablage in SharePoint, Bibliothek „${LIB_NAME}“, Ordner „_Unterschriften“. Erledigte Vorgänge werden nach ${signDays()} Tagen gelöscht.</div>
+    </div></div>`;
+}
+
+const pdfOnly = files => files.filter(f => {
+  if (!/\.pdf$/i.test(f.name)) { toast(`${f.name}: Zum Unterschreiben bitte ein PDF verwenden (im DMS „Als PDF speichern“).`, 'err'); return false; }
+  if (f.size > (C.maxUploadMB || 25) * 1048576) { toast(`${f.name}: zu groß (max. ${C.maxUploadMB || 25} MB)`, 'err'); return false; }
+  return true;
+});
+
+function dlgSignNew(files) {
+  files = pdfOnly(files || []);
+  if (!files.length) return;
+  const opts = S.recs.map(r => `<option value="${esc(r.title)}">${r.datevNr ? 'DATEV ' + esc(r.datevNr) : esc(SC.TYPES[r.typ] ? SC.TYPES[r.typ].label : '')}</option>`).join('');
+  openDlg(`<form method="dialog"><div class="dlg-h">Dokument zum Unterschreiben</div>
+    <div class="dlg-b">
+      <div class="sm">${files.map(f => `<div>${I.file} ${esc(f.name)}</div>`).join('')}</div>
+      <div class="f"><label for="s-m">Mandant<span class="req">*</span></label><input id="s-m" list="s-ml" autocomplete="off" placeholder="Name oder Firma"><datalist id="s-ml">${opts}</datalist></div>
+      <div class="f"><label for="s-nr">DATEV-Mandantennummer</label><input id="s-nr" inputmode="numeric" autocomplete="off"></div>
+      <div class="grid">
+        <div class="f"><label for="s-p1">Unterschreibende Person<span class="req">*</span></label><input id="s-p1" autocomplete="off"></div>
+        <div class="f"><label for="s-p2">Zweite Person (optional)</label><input id="s-p2" autocomplete="off" placeholder="z. B. Ehegatte"></div>
+      </div>
+      <div class="f"><label for="s-n">Notiz</label><input id="s-n" autocomplete="off" placeholder="z. B. Vollmacht und SEPA-Mandat"></div>
+    </div>
+    <div class="dlg-f"><button type="button" class="btn" data-close>Abbrechen</button><button class="btn primary" id="s-ok">Anlegen</button></div></form>`);
+  const m = $('#s-m'), p1 = $('#s-p1'), nr = $('#s-nr'); let auto = true;
+  p1.addEventListener('input', () => { auto = !p1.value; });
+  m.addEventListener('input', () => {
+    const r = S.recs.find(x => x.title === m.value.trim());
+    if (r) {
+      const d = r.data || {};
+      if (r.datevNr && !nr.value) nr.value = r.datevNr;
+      if (!$('#s-p2').value && d.p_nachname) $('#s-p2').value = [d.p_vorname, d.p_nachname].filter(Boolean).join(' ');
+      if (auto) p1.value = r.typ === 'gmbh' ? (Array.isArray(d.gf) && d.gf[0] ? [d.gf[0].vorname, d.gf[0].nachname].filter(Boolean).join(' ') : '') : [d.titel, d.vorname, d.nachname].filter(Boolean).join(' ');
+    } else if (auto) p1.value = /\b(gmbh|ug|ag|kg|ohg|gbr|e\.k\.)\b/i.test(m.value) ? '' : m.value;
+  });
+  $('#s-ok').addEventListener('click', async e => {
+    e.preventDefault();
+    const info = { mandant: m.value.trim(), datevNr: nr.value.trim(), signer: p1.value.trim(), signer2: $('#s-p2').value.trim(), notiz: $('#s-n').value.trim() };
+    if (!info.mandant) return m.focus();
+    if (!info.signer) return p1.focus();
+    if (info.datevNr && !/^\d{1,7}$/.test(info.datevNr)) { toast('DATEV-Mandantennummer: nur Ziffern (max. 7)', 'err'); return nr.focus(); }
+    closeDlg();
+    await createSign(info, files);
+  });
+}
+
+async function createSign(info, files) {
+  const at = nowIso();
+  const rec = { kind: 'sign', id: uid(), typ: 'unterschrift', status: 'offen', title: info.mandant, datevNr: info.datevNr, pct: 0,
+    data: { signer: info.signer, signer2: info.signer2, notiz: info.notiz }, open: {}, docs: { [SIGN_KEY]: { files: [] } },
+    history: [{ at, by: S.user.name, t: 'Vorgang angelegt' }], createdAt: at, createdBy: S.user.name, updatedAt: at, updatedBy: S.user.name };
+  rec.folder = `_Unterschriften/${at.slice(0, 10)} ${safeName(rec.title)} ${rec.id.slice(-4)}`;
+  try { await S.store.create(rec); } catch (e) { return toast('Anlegen fehlgeschlagen: ' + e.message, 'err'); }
+  S.signs.push(rec); S.sfilter = 'offen';
+  if (S.view !== 'signs') go('#/u'); else render();
+  await addSignFiles(rec, files);
+  const fs = signFiles(rec);
+  if (fs.length === 1 && window.SIGN) SIGN.open(rec, SIGN_KEY, 0);
+}
+
+async function addSignFiles(rec, files) {
+  files = pdfOnly(files || []);
+  const added = [];
+  for (const f of files) {
+    toast(`Lade „${f.name}“ hoch …`);
+    try {
+      const meta = await S.store.upload(rec, SIGN_KEY, f);
+      const ds = rec.docs[SIGN_KEY] = rec.docs[SIGN_KEY] || { files: [] };
+      ds.files = [...(ds.files || []), { ...meta, at: nowIso(), by: S.user.name }];
+      added.push(f.name);
+    } catch (e) { toast(`Upload fehlgeschlagen (${f.name}): ${e.message}`, 'err'); }
+  }
+  if (added.length) { delete rec.erledigtAm; touchSign(rec, 'Dokument hinzugefügt: ' + added.join(', ')); S.sfilter = rec.status; toast('Hochgeladen', 'ok'); }
+  if (S.view === 'signs') render();
+}
+
+async function signDownload(rec, f) {
+  const buf = await S.store.download(f);
+  const u = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' }));
+  const a = document.createElement('a'); a.href = u; a.download = dlName(f); document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 60000);
+}
+
+async function signAction(spec, btn) {
+  const [act, id, i] = spec.split('|'), rec = S.signs.find(r => r.id === id); if (!rec) return;
+  const f = signFiles(rec)[+i];
+  switch (act) {
+    case 'sign': return f && SIGN.open(rec, SIGN_KEY, +i);
+    case 'dl':
+      try { btn.disabled = true; await signDownload(rec, f); touchSign(rec, 'Heruntergeladen: ' + dlName(f)); }
+      catch (e) { toast('Herunterladen fehlgeschlagen: ' + e.message, 'err'); }
+      btn.disabled = false; return;
+    case 'dlall':
+      btn.disabled = true;
+      try { for (const x of signFiles(rec)) { await signDownload(rec, x); await new Promise(r => setTimeout(r, 400)); } touchSign(rec, 'Alle Dokumente heruntergeladen'); }
+      catch (e) { toast('Herunterladen fehlgeschlagen: ' + e.message, 'err'); }
+      btn.disabled = false; return;
+    case 'rmfile': {
+      if (!f || !await confirmDlg('Datei entfernen', `„${dlName(f)}“ entfernen? Die Datei wird in SharePoint gelöscht.`, 'Entfernen')) return;
+      let how; try { how = await S.store.removeFile(f); } catch (e) { return toast('Entfernen fehlgeschlagen: ' + e.message, 'err'); }
+      if (f.id) removedIds.add(f.id);
+      rec.docs[SIGN_KEY].files = signFiles(rec).filter(x => x !== f);
+      touchSign(rec, 'Datei entfernt: ' + dlName(f));
+      toast(how === 'markiert' ? 'Entfernt. In SharePoint als „ENTFERNT_…“ markiert.' : 'Datei entfernt', 'ok');
+      return render();
+    }
+    case 'done':
+      if (!await confirmDlg('Ins DMS übernommen', `Liegen alle unterschriebenen Dokumente von „${rec.title}“ im DATEV DMS? Der Vorgang wird als erledigt markiert und nach ${signDays()} Tagen aus SharePoint gelöscht.`, 'Ja, erledigt')) return;
+      rec.erledigtAm = nowIso(); touchSign(rec, 'Ins DATEV DMS übernommen'); toast('Erledigt', 'ok'); return render();
+    case 'reopen':
+      delete rec.erledigtAm; touchSign(rec, 'Wieder geöffnet'); S.sfilter = rec.status; return render();
+    case 'del': {
+      const unsigned = rec.status !== 'erledigt';
+      if (!await confirmDlg('Vorgang löschen', `„${rec.title}“ mit ${signFiles(rec).length} Datei(en) aus SharePoint löschen?${unsigned ? ' Der Vorgang ist noch nicht als „Ins DMS übernommen“ markiert.' : ''}`, 'Löschen')) return;
+      btn.disabled = true;
+      try { await S.store.deleteRec(rec); S.signs = S.signs.filter(r => r !== rec); toast('Vorgang gelöscht', 'ok'); render(); }
+      catch (e) { btn.disabled = false; toast(e.status === 403 ? 'Löschen dürfen nur Besitzer der Website (Kanzleileitung). Erledigte Vorgänge werden automatisch gelöscht, sobald die Kanzleileitung die App öffnet.' : e.message, 'err'); }
+      return;
+    }
+  }
+}
+
+/* Erledigte Vorgänge nach Frist löschen (klappt nur mit Löschrecht; sonst beim nächsten Start der Kanzleileitung) */
+let cleaning = false;
+async function cleanupSigns() {
+  if (cleaning) return; cleaning = true;
+  const limit = Date.now() - signDays() * 864e5;
+  for (const r of S.signs.filter(x => x.erledigtAm && new Date(x.erledigtAm).getTime() < limit)) {
+    try { await S.store.deleteRec(r); S.signs = S.signs.filter(x => x !== r); }
+    catch (e) { if (e.status === 403) break; console.warn('Aufräumen', e); }
+  }
+  cleaning = false;
 }
 
 /* ================= Demo-Daten ================= */
