@@ -1,6 +1,6 @@
 /* ProTax Mandant – Oberfläche, Anmeldung, Speicherung (Demo / SharePoint) */
 'use strict';
-const VERSION = 'ProTax Mandant v.1.5.2';
+const VERSION = 'ProTax Mandant v.1.5.3';
 const C = window.CONFIG || {}, SC = window.SCHEMA, LG = window.LOGIC;
 const LIST_NAME = 'MA_Aufnahmen', LIB_NAME = 'MA_Unterlagen';
 
@@ -310,7 +310,7 @@ function sideHtml() {
     <div class="side-t">Aufnahmen</div>
     ${NAV.map(([k, l, i]) => { const c = n(k); return `<button class="nav ${cur === k ? 'on' : ''}" data-filter="${k}" ${cur === k ? 'aria-current="page"' : ''}>${ico(i)}<span>${l}</span>${c ? `<span class="cnt ${k === 'eingereicht' ? 'hot' : ''}">${c}</span>` : ''}</button>`; }).join('')}
     <div class="side-t">Dokumente</div>
-    ${(() => { const on = S.view === 'signs', c = S.signs.filter(r => r.status !== 'erledigt').length; return `<button class="nav nav-sign ${on ? 'on' : ''}" data-act="signs" ${on ? 'aria-current="page"' : ''}>${ico('sign')}<span>Unterschriften</span>${c ? `<span class="cnt">${c}</span>` : ''}</button>`; })()}
+    ${(() => { const on = S.view === 'signs', c = S.signs.filter(r => r.status !== 'erledigt').length; return `<button class="nav nav-sign ${on ? 'on' : ''}" data-act="signs" ${on ? 'aria-current="page"' : ''}>${ico('sign')}<span>Zur Unterschrift</span>${c ? `<span class="cnt">${c}</span>` : ''}</button>`; })()}
     <div class="ver">${esc(VERSION)}</div>`;
 }
 function shell(inner, crumb) {
@@ -344,7 +344,7 @@ function render() {
       '<button class="btn primary login-btn" data-act="setup">Listen jetzt anlegen</button>'));
   else if (v === 'error') app.innerHTML = shell(loginCard('Hinweis', esc(S.error), '<button class="btn login-btn" data-act="reload">Neu laden</button>'));
   else if (v === 'liste') app.innerHTML = shell(viewListe(), navLabel(S.filter));
-  else if (v === 'signs') app.innerHTML = shell(viewSigns(), 'Unterschriften');
+  else if (v === 'signs') app.innerHTML = shell(viewSigns(), 'Zur Unterschrift');
   else if (v === 'detail') { app.innerHTML = shell(viewDetail(), (cur() || {}).title || ''); afterDetail(); }
 }
 
@@ -1059,7 +1059,7 @@ function viewSigns() {
     </div>`;
   }).join('');
   return `<div class="card">
-    <div class="card-h"><div><div class="card-t">Unterschriften</div><div class="sm muted">PDF aus dem DATEV DMS hierher ziehen, am iPad unterschreiben lassen, die unterschriebene Fassung zurück ins DMS legen</div></div>
+    <div class="card-h"><div><div class="card-t">Zur Unterschrift</div><div class="sm muted">PDF aus dem DATEV DMS hierher ziehen, am iPad unterschreiben lassen, die unterschriebene Fassung zurück ins DMS legen</div></div>
       <div class="row"><label class="sr" for="sq">Suche</label><input id="sq" class="inp search" type="search" placeholder="Mandant, DATEV-Nr., Datei …" value="${esc(S.sq)}">
       <span class="btn primary up">${I.plus}PDF hinzufügen<input type="file" accept=".pdf,application/pdf" multiple data-snew aria-label="PDF zum Unterschreiben hinzufügen"></span></div></div>
     <div class="card-b" style="display:flex;flex-direction:column;gap:14px">
